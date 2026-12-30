@@ -1,0 +1,15 @@
+{
+    "type": "xiaohei-bot",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "xiaohei-bot",
+            "sdkconfig_append": [
+                "CONFIG_OTA_URL=\"http://xiaohei.invalid/ota/\"",
+                "CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y",
+                "CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH=\"main/boards/xiaohei-bot/ca.pem\"",
+                "CONFIG_LWIP_TCP_SYNMAXRTX=3"
+            ]
+        }
+    ]
+}

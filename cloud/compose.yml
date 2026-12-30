@@ -1,0 +1,49 @@
+# 云上那台：听和说 + 大脑 + 最外面一层加密。只有 9443 对外。
+name: xiaohei
+x-log: &log
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+services:
+  brain:
+    <<: *log
+    image: xiaohei-brain:${ARCH:-amd64}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    mem_limit: 1200m
+    env_file: secrets.env   # 中转的地址和 Key
+    environment:
+      XIAOHEI_CONFIG: /app/cloud/config.json
+      XIAOHEI_INNER_HOST: 0.0.0.0   # 只在这几个容器之间通，不对外
+      XIAOHEI_TEST: ${XIAOHEI_TEST:-}
+    volumes:
+      - ../brain:/app/brain:ro
+      - ./config.json:/app/cloud/config.json:ro
+      - ../data:/app/data
+      - ../server/data:/app/server/data
+      - ../firmware/out:/app/firmware/out:ro
+  speech:
+    <<: *log
+    # 跟家里用的是同一版，插件对着它写的
+    image: ghcr.nju.edu.cn/xinnan-tech/xiaozhi-esp32-server@sha256:71fdfb77a382260dba52ef854618dfe2f96aa76e973e14c8bcf64bfc40c02539
+    restart: unless-stopped
+    mem_limit: 1500m
+    environment:
+      TZ: Asia/Shanghai
+      XIAOHEI_BRAIN: http://brain:8020/chat
+      XIAOHEI_NO_LOCAL: "1"   # 不装本地听写模型，省两个多 G 内存
+    volumes:
+      - ../server/data:/opt/xiaozhi-esp32-server/data
+      - ../server/xiaohei_llm:/opt/xiaozhi-esp32-server/core/providers/llm/xiaohei:ro
+      - ../server/xiaohei_asr/xiaohei_asr.py:/opt/xiaozhi-esp32-server/core/providers/asr/xiaohei_asr.py:ro
+      - ../server/xiaohei_tts/xiaohei_tts.py:/opt/xiaozhi-esp32-server/core/providers/tts/xiaohei_tts.py:ro
+  gate:
+    <<: *log
+    image: nginx-gate:${ARCH:-amd64}
+    restart: unless-stopped
+    mem_limit: 100m
+    depends_on: [brain, speech]
+    ports: ["9443:9443"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs/server.crt:/etc/nginx/server.crt:ro
+      - ./certs/server.key:/etc/nginx/server.key:ro

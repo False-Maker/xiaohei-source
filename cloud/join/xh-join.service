@@ -1,0 +1,30 @@
+[Unit]
+Description=Single WeChat invitation
+Requires=xh-join.socket
+After=xh-join.socket
+
+[Service]
+Type=simple
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+MemoryMax=96M
+CPUQuota=30%
+TasksMax=40
+UMask=0077
+StateDirectory=xh-join
+StateDirectoryMode=0700
+LimitCORE=0
+WorkingDirectory=/opt/xiaohei-join
+ExecStart=/usr/bin/python3 -I -B /opt/xiaohei-join/lobby.py
+Restart=on-failure
+RestartSec=3

@@ -1,0 +1,39 @@
+#ifndef _BOARD_CONFIG_H_
+#define _BOARD_CONFIG_H_
+
+#include <driver/gpio.h>
+
+// 引脚来自卖家《免焊智能语音机器人组装指引》的电路图
+
+#define AUDIO_INPUT_SAMPLE_RATE  16000
+#define AUDIO_OUTPUT_SAMPLE_RATE 24000
+
+// 麦克风
+#define AUDIO_I2S_MIC_GPIO_WS   GPIO_NUM_4
+#define AUDIO_I2S_MIC_GPIO_SCK  GPIO_NUM_5
+#define AUDIO_I2S_MIC_GPIO_DIN  GPIO_NUM_6
+// 功放
+#define AUDIO_I2S_SPK_GPIO_DOUT GPIO_NUM_7
+#define AUDIO_I2S_SPK_GPIO_BCLK GPIO_NUM_15
+#define AUDIO_I2S_SPK_GPIO_LRCK GPIO_NUM_16
+
+#define BUILTIN_LED_GPIO        GPIO_NUM_48
+#define BOOT_BUTTON_GPIO        GPIO_NUM_0
+
+// 0.96 寸 SSD1306
+#define DISPLAY_SDA_PIN GPIO_NUM_2
+#define DISPLAY_SCL_PIN GPIO_NUM_1
+#define DISPLAY_WIDTH   128
+#define DISPLAY_HEIGHT  64
+
+// 电机驱动 IN1..IN4：1、2 接左轮，3、4 接右轮
+#define MOTOR_LEFT_A_PIN  GPIO_NUM_17
+#define MOTOR_LEFT_B_PIN  GPIO_NUM_8
+#define MOTOR_RIGHT_A_PIN GPIO_NUM_10
+#define MOTOR_RIGHT_B_PIN GPIO_NUM_11
+
+// Mac 上“大脑”的端口，要和 brain/config.json 一致
+#define BRAIN_HTTP_PORT      8011
+#define BRAIN_DISCOVERY_PORT 8012
+
+#endif  // _BOARD_CONFIG_H_

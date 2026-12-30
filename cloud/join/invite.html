@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1923">
+<title>小黑 · 微信私聊邀请</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#edf6f4;background:#0e1923;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background-image:radial-gradient(ellipse at 70% 5%,#1c4243,transparent 58%),linear-gradient(150deg,#0e1923,#0b131c)}
+main{text-align:center;width:min(100%,435px);padding:32px 22px 24px}header{display:flex;gap:12px;align-items:center;justify-content:center;letter-spacing:2px;font-weight:600;margin-bottom:24px}header span{height:18px;width:1px;background:#62817e}header small{color:#bcd3d2;font-size:13px}
+i{width:38px;height:27px;position:relative;display:inline-flex;background:#0b171f;box-shadow:inset 0 0 0 1.5px #7aa9a5;border-radius:13px;align-items:center;justify-content:center;gap:7px}i:before,i:after{content:"";width:4px;height:9px;background:#83efcb;box-shadow:0 0 9px #54ffcd88;border-radius:4px}
+article{border-radius:29px;background:#f6f8f7;padding:26px 20px 24px;box-shadow:0 25px 58px #030b124d;color:#15242f}
+h1{font-size:25px;letter-spacing:.5px;margin:0}p{margin:7px auto 0;color:#506371;font-size:15px;text-wrap:pretty}
+#frame{margin:20px auto 13px;max-width:276px;background:white;border:1px solid #dfe8e6;border-radius:18px;overflow:hidden;display:grid;place-items:center;min-height:186px}
+img{width:100%;display:block;height:auto}#mark{color:#128265;font-size:50px;font-weight:400;padding:24px}#mark.wait{width:32px;height:32px;border:3px solid #d8eae5;border-top-color:#168b6f;border-radius:50%;padding:0;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+#label{color:#137059;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}#how{padding-top:16px;border-top:1px dashed #ccd9d9;margin-top:19px;font-size:14px}footer{margin-top:19px;color:#afc3c7;font-size:13px;line-height:1.9}
+button{background:#123d38;color:#fff;border:0;border-radius:13px;padding:13px 20px;font:inherit;font-weight:600;margin-top:15px;width:100%}
+[hidden]{display:none!important}@media(max-height:725px){main{padding-top:15px}header{margin-bottom:13px}article{padding:19px 15px}#frame{max-width:234px;margin:14px auto 10px}#how,footer{margin-top:11px}}@media(prefers-reduced-motion:reduce){#mark.wait{animation:none}}
+</style>
+<main>
+<header><i aria-hidden="true"></i>小黑<span></span><small>微信私聊邀请</small></header>
+<article>
+<h1 id="headline">正在核对邀请</h1>
+<p id="tip">请稍候</p>
+<div id="frame"><b id="mark" class="wait"></b><img id="qr" alt="微信官方绑定二维码" hidden></div>
+<div id="label" role="status" aria-live="polite"></div>
+<p id="how">只在微信里确认绑定，本页不需要密码或验证码。</p>
+<button id="retry" hidden>重新获取</button>
+<noscript>请允许浏览器运行 JavaScript 后再打开邀请。</noscript>
+</article>
+<footer id="foot">专属邀请 · 仅限本人使用</footer>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), qr=el('qr'), mark=el('mark'), retry=el('retry');
+const code=location.hash.slice(1), only='专属邀请 · 请勿转发';
+let busy=false, ended=false, timer=0, deadline=0, pause=Date.now()+300000, cut=0, member='';
+const states={
+  invalid:['邀请不完整','请从原邀请图片重新进入。','请用微信识别完整的邀请二维码。','!'],
+  expired:['邀请已过期','这份邀请已结束。','请联系邀请人重新获取邀请。','⌛'],
+  used:['邀请已使用','这份邀请已失效。','如已确认绑定，请在微信里给小黑发一句「你好」。','✓'],
+  inactive:['邀请尚未开放','请稍后重试。','只在微信中确认。','…'],
+  confirm:['请在微信里确认','微信已识别二维码。','确认后给小黑发一句「你好」，就能开始聊天。','✓'],
+  manual:['微信需要额外确认','请联系邀请人协助。','请按微信的官方提示操作，本页不收集验证码。','…'],
+  retry:['暂时无法绑定','请稍后再试。','请使用本人尚未绑定小黑的微信。','!'],
+  offline:['正在重新连接','连接恢复后会自动获取新码。','请保持页面打开，或稍后从原邀请进入。',''],
+  paused:['已暂停取码','准备好了再继续。','邀请有效期内可以重新获取。','…'],
+  waiting:['正在获取微信绑定码','请稍候，二维码将在这里显示。','只在微信里确认绑定，本页不需要密码或验证码。','']
+};
+function show(state){
+  const [title,tip,how,icon]=states[state]||states.waiting;
+  el('headline').textContent=title; el('tip').textContent=tip; el('how').textContent=how;
+  el('label').textContent=''; qr.hidden=true; qr.removeAttribute('src'); mark.hidden=false;
+  mark.textContent=icon; mark.className=icon?'':'wait';
+  retry.hidden=!['retry','offline','paused','inactive'].includes(state);
+  deadline=0;
+  if(['invalid','expired','used'].includes(state)){ended=true;el('foot').textContent='小黑 · 微信私聊';clearTimeout(timer)}
+}
+function ready(s){
+  const src='data:image/png;base64,'+s.png;
+  if(qr.getAttribute('src')!==src)qr.src=src;
+  qr.hidden=false;mark.hidden=true;retry.hidden=true;el('headline').textContent=member+'，你好';
+  el('tip').textContent='请用本人微信扫码，按提示确认绑定。';
+  el('how').textContent='用同一部手机时，长按识别上方二维码。也可保存图片，再从微信「扫一扫」的相册选取。';
+  deadline=Date.now()+s.seconds*1000;count();
+}
+function count(){
+  if(ended)return;
+  if(cut&&Date.now()>=cut){show('expired');return}
+  if(deadline){
+    const n=Math.ceil((deadline-Date.now())/1000);
+    if(n<=0)show('waiting');else el('label').textContent=n+' 秒后自动换码';
+  }
+}
+async function refresh(){
+  if(busy||ended||document.hidden)return;
+  clearTimeout(timer);
+  if(Date.now()>=pause){show('paused');return}
+  busy=true;
+  const control=new AbortController(), guard=setTimeout(()=>control.abort(),9000);
+  try {
+    const r=await fetch(location.pathname,{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+code},body:'{"op":"open"}',signal:control.signal});
+    if(r.status===403){show('invalid');return}
+    if(!r.ok)throw Error();
+    const s=await r.json();
+    if(s.until){
+      member=s.name;
+      const stamp=new Date((s.until+28800)*1000).toISOString();
+      el('foot').textContent=only+' · 北京时间 '+stamp.slice(5,10)+' '+stamp.slice(11,16)+' 到期';
+      cut=Date.now()+s.life*1000;
+    }
+    if(s.state==='ready'&&s.png&&s.seconds>0)ready(s);else show(s.state);
+  }catch(e){show('offline')}
+  finally{busy=false;clearTimeout(guard);if(!ended&&!document.hidden)timer=setTimeout(refresh,qr.hidden?1800:2750)}
+}
+function resume(){pause=Date.now()+300000;refresh()}
+retry.addEventListener('click',resume);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){count();resume()}else clearTimeout(timer)});
+window.addEventListener('pageshow',()=>{if(!ended)refresh()});
+if(/^[A-Za-z0-9_-]{43}$/.test(code)){setInterval(count,500);refresh()}else show('invalid');
+</script>
+</html>

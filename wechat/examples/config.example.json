@@ -1,0 +1,7 @@
+{
+  "api_index": 0,
+  "api_configs": [{"sdk": "", "url": "", "model": "", "key": "", "fallback_api_index": -1}],
+  "group_switch": false,
+  "group": [],
+  "siver_panel_enabled": false
+}

@@ -1,0 +1,19 @@
+services:
+  speech:
+    # 固定版本：插件对着它写的，升级前要重测
+    image: ghcr.nju.edu.cn/xinnan-tech/xiaozhi-esp32-server@sha256:71fdfb77a382260dba52ef854618dfe2f96aa76e973e14c8bcf64bfc40c02539
+    container_name: xiaohei-speech
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      HTTP_PROXY: "${XIAOHEI_DOCKER_PROXY:-}"
+      HTTPS_PROXY: "${XIAOHEI_DOCKER_PROXY:-}"
+      NO_PROXY: localhost,127.0.0.1,host.docker.internal
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/opt/xiaozhi-esp32-server/data
+      - ./models/SenseVoiceSmall/model.pt:/opt/xiaozhi-esp32-server/models/SenseVoiceSmall/model.pt:ro
+      - ./xiaohei_llm:/opt/xiaozhi-esp32-server/core/providers/llm/xiaohei:ro
+      - ./xiaohei_asr/xiaohei_asr.py:/opt/xiaozhi-esp32-server/core/providers/asr/xiaohei_asr.py:ro
+      - ./xiaohei_tts/xiaohei_tts.py:/opt/xiaozhi-esp32-server/core/providers/tts/xiaohei_tts.py:ro

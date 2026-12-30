@@ -1,0 +1,54 @@
+# 复制到 server/data/.config.yaml；凭据单放，不在这里填写。
+server:
+  ip: 0.0.0.0
+  port: 8000
+  http_port: 8003
+prompt: "你是小黑。"
+enable_greeting: true
+enable_wakeup_words_response_cache: false
+end_prompt:
+  enable: false
+system_error_response: "刚才没连上，请再说一次。"
+close_connection_no_voice_time: 60
+exit_commands: ["退出", "再见小黑"]
+wakeup_words: ["小黑", "你好小黑"]
+
+selected_module:
+  VAD: SileroVAD
+  ASR: XiaoheiASR
+  LLM: XiaoheiLLM
+  TTS: XiaoheiTTS
+  Memory: nomem
+  Intent: nointent
+LLM:
+  XiaoheiLLM:
+    type: xiaohei
+    # Docker Desktop 访问 Mac；上云后由 compose.yml 的 XIAOHEI_BRAIN 覆盖。
+    url: http://host.docker.internal:8020/chat
+ASR:
+  XiaoheiASR:
+    type: xiaohei_asr
+    model_dir: models/SenseVoiceSmall
+    output_dir: tmp/
+    language: zh
+    timeout: 4
+    compare: true
+    hotwords: ["小黑"]
+  FunASR:
+    type: fun_local
+    model_dir: models/SenseVoiceSmall
+    output_dir: tmp/
+    language: zh
+VAD:
+  SileroVAD:
+    type: silero
+    threshold: 0.5
+    threshold_low: 0.3
+    model_dir: models/snakers4_silero-vad
+    min_silence_duration_ms: 600
+TTS:
+  XiaoheiTTS:
+    type: xiaohei_tts
+    doubao_voice: multi_male_kailangdidi_v3_uranus_bigtts
+    voice: zh-CN-YunxiNeural
+    output_dir: tmp/

@@ -1,0 +1,11 @@
+[Unit]
+Description=Private socket for WeChat invitation
+
+[Socket]
+ListenStream=/opt/elucid/three-node/nginx/templates/xh-join.sock
+ExecStartPost=/usr/bin/chown -h 101 /opt/elucid/three-node/nginx/templates/xh-join.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

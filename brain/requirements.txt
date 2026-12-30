@@ -1,0 +1,7 @@
+# Mac，Python 3.12。云端镜像和 WSL 助手各自安装依赖。
+aiohttp==3.14.5
+edge-tts==7.4.2
+pillow==13.0.0
+# fake_robot.py 模拟设备时还需要系统 libopus。
+opuslib-next==1.3.2
+websockets==17.4

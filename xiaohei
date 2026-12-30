@@ -1,0 +1,599 @@
+#!/usr/bin/env python3
+"""几个小黑互通的命令。这儿是{me}，找本机的助手办，助手再经大脑找{peer}。
+
+  xiaohei 在吗 [版本]                          谁连着、各有哪些项目。加“版本”核对 Windows 助手运行版
+  xiaohei 干 "要做的事" [--接着 编号]             交给本机的 Codex 去干，就在现在这个目录，干完打印结果。同意删哪几个，就各带一个 --准删 路径，目录里的也算。放后台跑。默认 Max；能拆成几块同时干的加 --ultra，要自己跑几个小时的加 --persistent
+  终端里直接敲 codex 或 claude。Codex 头一回问 Hooks need review，选 Trust all and continue。换档用 /model。
+  xiaohei codex 状态 / 启用 / 停用               查派活配置 / 用 Codex 干 / 交给 Claude Code 干
+  xiaohei codex 窗口 / 接着 会话编号              看派活目录里的会话 / 接着干，默认 Max，可加 --max、--ultra、--persistent
+  xiaohei codex 传话 会话编号 内容                只排队，不唤醒
+  xiaohei cc / codex -- [参数]                  兼容模式下的终端还会转到这儿，原样启动；新开的用不着
+  xiaohei 窗口 / 传话 完整地址 内容               列同一 Orca 工作区的其他 CC/Codex 窗口 / 投递协作信息
+  xiaohei 接入                                 Codex 开工时找项目记忆，看删东西怎么问
+  xiaohei 翻 关键词 [--项目 名字] [--天 7]       翻{me}和{peer}干过的事
+  xiaohei 回顾 [模式] [关键词] [--项目 名字] [--天 7]  时间线（默认）、搜（给关键词）、人物、出处（带编号）。只查共用记录，不翻私聊原话
+  xiaohei 问 项目 "问题"                        {peer}当场去翻文件，只看不改
+  xiaohei 派 项目 "要做的事"                     派给{peer}去干，等它干完打印结果。加 --接着 编号：还找干那件的那个说，正在干就把话递进去；加 --只查：不许改东西
+  xiaohei 传 文件 [放到哪]                       把{me}这儿的一个文件传给{peer}，不写放到哪就放“下载”里
+  xiaohei 要 文件 [放到哪]                       从{peer}那儿拿一个过来，路径写全
+  xiaohei 微信 "话" [文件…]                      发到用户自己的微信私聊，有几个文件就带几个，也可以只给文件
+  xiaohei 桌上 "话"                             让桌面小黑念一句
+  xiaohei 本子 [关键词]                         用户的记事、待办、提醒，微信上和桌上让记的都在
+  xiaohei 记 "…" / 待办 "…" / 待办 完 编号        记进他的本子
+  xiaohei 私事 / 私事 加 "…" / 私事 去掉 编号      私事清单，上面的微信群里不说
+  xiaohei 提醒 2030-01-01T09:00 "…" / 提醒 取消 编号   到点发他微信
+  xiaohei 活 [编号]                             派过的活
+  xiaohei 看 [编号]                             派到这儿来的活，看它一步步在干什么；不写编号看最近一件
+  xiaohei 登记 [--看看]                         两台电脑都找一遍新项目，登记上（--看看 只列不写）。平时每五分钟自己找，不用敲
+  xiaohei 登记 目录 [名字]                       {me}这儿的一个目录，自己找不着的，手动登记
+  xiaohei 改名 旧名字 新名字 / 不登记 名字        新名字是已经有的项目，就并到一起 / 去掉一个，以后也不再自己登记
+  xiaohei 发 编号 / 划掉 编号                    {peer}没连着时记下的，现在发 / 不要了
+  xiaohei 停 编号                               叫停一件正在干的，改过的留着
+  xiaohei 点头                                  看有没有停下来等用户点头的
+  xiaohei 准 [编号] / 不准 [编号]                 可以 / 不行。后面可以再写一句交代的话；等的是选择题，就写他选的那项，几道题就写几个
+  xiaohei 夜里 [--看看]                          现在就跑一轮自己迭代，只有 Mac小黑 有。加 --看看：走一遍、挑出来，什么都不改
+  xiaohei 请示 "一句话"                          要用户点头的事，去微信上和桌上问他，等他回。放后台跑，窗口里照样跟他说，哪边先回算哪边
+"""
+import glob
+import json
+import os
+import re
+import select
+import stat
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from http.client import HTTPException
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ME, PEER = "Mac小黑", "Win小黑"
+if os.path.exists(os.path.join(HERE, "setup.json")):  # 安装包带来的，只有 Windows 上有
+    ME, PEER = PEER, ME
+HELP = __doc__.format(me=ME, peer=PEER)
+EVERY = float(os.environ.get("XIAOHEI_EVERY") or 3)   # 秒。请示以后多久问一次他回了没有
+
+
+def port():
+    for f, key in (("setup.json", "port"), ("brain/config.json", "helper_port")):
+        if os.path.exists(os.path.join(HERE, f)):
+            with open(os.path.join(HERE, f), encoding="utf-8") as h:
+                return json.load(h)[key]
+    sys.exit("找不到设置文件")
+
+
+def call(do, **args):
+    job = {"X-Xiaohei-Job": os.environ["XIAOHEI_JOB"]} if os.environ.get("XIAOHEI_WORKER") and os.environ.get("XIAOHEI_JOB") else {}   # 派来的活在用，转手派出去时接着算原来那个人的
+    r = urllib.request.Request("http://127.0.0.1:%d/peer" % port(), json.dumps({"do": do, "args": args}).encode(), {"X-Xiaohei": "1", "Content-Type": "application/json", **job})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r, timeout=185) as f:
+            return json.load(f)["ok"]
+    except urllib.error.HTTPError as ex:
+        try:
+            why = json.load(ex)["error"]
+        except ValueError:
+            why = str(ex)
+        raise Down(why, ex.code)
+    except OSError as ex:
+        raise Down("本机的助手没开：%s" % ex, 0)
+
+
+class Down(Exception):
+    pass
+
+
+def show(j):
+    print("[%s] %s  %s -> %s  %s  %s\n  要做的：%s" % (j["id"], j["state"], j["from"], j["to"], j["project"], j["at"][5:16].replace("T", " "), j["task"][:300]))
+    by = j["by"] if isinstance(j.get("by"), dict) else {"who": j.get("by")}
+    if by["who"] not in (None, "", "主角色"):
+        print("  谁派的：%s，停下来只问这个人" % ("%s（%s）" % (by.get("name"), by.get("place")) if by.get("name") else by["who"]))
+    if j.get("files"):
+        print("  带了 %d 张图" % j["files"])
+    if j.get("now"):
+        print("  这会儿：%s（%d 分钟前还有动静）" % (j["now"]["text"] or "还没说话", j["now"]["quiet"] // 60))
+    if j.get("result"):
+        print("  结果：" + j["result"])
+
+
+def wait(job):
+    print(job["say"], flush=True)
+    if job.get("joined"):   # 等的是它并进去的那件
+        job = {"id": job["joined"], "state": "在干"}
+    if job["state"] != "在干":
+        sys.exit(0 if job["state"] == "等着" else 1)
+    print("在等它干完。", flush=True)
+    while True:
+        time.sleep(5)
+        try:
+            now = call("jobs", id=job["id"])
+        except Down:  # 断一会儿没关系，活照干
+            continue
+        if not now:
+            sys.exit("这件活的记录没了，去问问%s。" % PEER)
+        if now[0]["state"] != "在干":
+            print("%s：\n%s" % (now[0]["state"], now[0].get("result", "")))
+            sys.exit(0 if now[0]["state"] == "干完" else 1)
+
+
+OUT = "~/xiaohei-misc/发他/"   # 要发他微信的文件，在 Win小黑那儿放这个目录，微信机器人只认这儿的
+
+
+def lend(name, **args):
+    """借微信小黑、桌面小黑用。"""
+    return call("lend", name=name, cwd=os.getcwd(), **args)
+
+
+def parcel(path, to, get, stay=False):
+    """一个文件从这台搬到另一台，get 是反过来，stay 是还放这台。返回放在哪。看和收都在两头的助手里（brain/parcel.py），这儿一块块催；断一下等它连上接着来。"""
+    def ask(far, what, waits=(3, 10, 30, 60), **args):
+        for wait in (*waits, 0):
+            try:
+                return call("parcel", far=far, what=what, args=args)
+            except Down as ex:
+                if ex.args[1] == 400 or not wait:
+                    raise
+                time.sleep(wait)
+    near = lambda p: p and os.path.abspath(os.path.expanduser(p)) + ("/" if p.endswith("/") else "")
+    path, to = (path, near(to)) if get else (near(path), to)
+    there = not get and not stay
+    it, id, start = ask(get, "look", (), path=path), uuid.uuid4().hex, time.time()
+    spot = ask(there, "spot", (), name=it["name"], to=to)
+    print("开始传：%s，%.1fMB" % (it["name"], it["size"] / 2 ** 20), flush=True)
+    for at in range(0, max(it["size"], 1), it["step"]):
+        ask(there, "write", id=id, at=at, data=ask(get, "read", path=it["path"], at=at))
+    at = ask(there, "end", id=id, sum=it["sum"], to=spot)
+    print("传好了，用了 %d 秒，在%s的 %s" % (time.time() - start, PEER if there else ME, at))
+    return at
+
+
+def wechat(args):
+    """先看完所有文件，再依次传。都传好了才发一条通知。"""
+    text, paths = ("", args) if os.path.isfile(os.path.expanduser(args[0])) else (args[0], args[1:])
+    unique, errors = {}, []
+    for path in paths:
+        try:
+            info = os.stat(os.path.expanduser(path))
+        except (FileNotFoundError, NotADirectoryError):
+            errors.append(f"没有这个文件：{path}")
+            continue
+        except OSError as ex:
+            errors.append(f"看不了 {path}：{ex.strerror}")
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            errors.append(f"不是普通文件：{path}")
+        elif info.st_size > 30 * 2 ** 20:
+            errors.append(f"{path} 超过了微信的 30MB 上限")
+        else:
+            unique.setdefault((info.st_dev, info.st_ino), path)
+    if errors:
+        sys.exit("没发：" + "；".join(errors))
+
+    files = []
+    for path in unique.values():
+        try:
+            files.append(parcel(path, OUT, False, ME == "Win小黑"))
+        except Down as ex:
+            sys.exit(f"没发：{path} 没传成，{ex.args[0]}")
+        except (KeyboardInterrupt, EOFError, HTTPException, OSError, json.JSONDecodeError):
+            sys.exit(f"没发：传 {path} 时中断了。")
+    print(lend("wechat", text=text, files=files))
+
+
+def hang(me, over=lambda: False, keen=False):
+    """挂在助手那儿等他回，每三秒去问一次；助手重启了，再来这一问它就又记上了。over() 是不用等了。keen：头一次就没问成，当场报错。"""
+    end, first = time.time() + 20 * 3600, True
+    while time.time() < end:
+        if over():
+            try:
+                call("beg", id=me["id"], end=True)
+            except Down:
+                pass
+            return None
+        try:
+            r = call("beg", **me)
+        except Down as ex:
+            if ex.args[1] == 400 or keen and first:
+                raise
+            r = None
+        if first and keen:
+            print("去问他了，等他回。他正看着这个窗口就先不发微信，走开两分钟再发。", flush=True)
+        first = False
+        if r:
+            return r
+        time.sleep(EVERY)
+    return None
+
+
+def beg(what):
+    """去微信上、桌上问他，等他回。"""
+    try:
+        r = hang({"id": uuid.uuid4().hex[:8], "sid": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "cwd": os.getcwd(), "what": what}, keen=True)
+    except Down as ex:
+        sys.exit("微信上和桌上问不了（%s），在窗口里等他回。" % ex.args[0])
+    if not r:
+        sys.exit("他一直没回，先别做。")
+    if r["ok"] is None:
+        sys.exit("他在窗口里说话了，微信上不问了，以窗口里说的为准。要是没说到这件事，做之前再请示一次。")
+    who = "总控%s" % r["by"] if r.get("by") else "他"
+    print((who + "点头了，可以做。" if r["ok"] else who + "没答应，别做。") + ("他还说：%s" % r["say"] if r.get("say") else ""))
+    sys.exit(0 if r["ok"] else 1)
+
+
+DOES = {"Write": "写文件", "Edit": "改文件", "NotebookEdit": "改文件", "Read": "看文件", "WebFetch": "看网页", "WebSearch": "上网搜"}
+REWRITE = "没让他点，换个写法就行：变量后面直接跟了 /，变量要是空的就会删错地方。写死完整路径，或者写成 \"${变量:?}\"/…，再跑一遍。"
+
+
+def box():
+    """Claude Code 要弹框让人点、让人选的时候叫我（PermissionRequest 钩子）：去微信上、桌上问他，替他回。
+    窗口里那个框照样在、照样能点，哪边先回算哪边。什么都不打印，就是全留给窗口里那个框。"""
+    e = json.load(sys.stdin)
+    tool, i = e["tool_name"], e.get("tool_input") or {}
+
+    def answer(ok, **more):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow" if ok else "deny", **more}}}, ensure_ascii=False))
+    if os.environ.get("XIAOHEI_WORKER"):   # 派来的活该问的在闸那儿问过了
+        return
+    short = tool == "Bash" and e.get("permission_mode") in ("bypassPermissions", "auto")   # 这两种模式下只有删要紧地方的才弹，两分钟没人点它自己就算了
+    cmd = str(i.get("command") or "")
+    if short and re.search(r"\brm(dir)?\s", cmd) and re.search(r"\$(\w+|\{\w+\})[\"']?/", cmd):
+        return answer(False, message=REWRITE)
+    me = {"id": uuid.uuid4().hex[:8], "sid": e["session_id"], "cwd": e.get("cwd") or os.getcwd(), "short": short, "kind": {"AskUserQuestion": "题", "ExitPlanMode": "计划"}.get(tool, "框")}
+    if tool == "AskUserQuestion":
+        me |= {"what": "问你几道题", "ask": i.get("questions")}
+    elif tool == "ExitPlanMode":
+        me["what"] = re.sub(r"(?m)^#+\s*", "", str(i.get("plan") or "计划在窗口里"))
+    else:
+        at = os.path.basename(str(i.get("file_path") or i.get("notebook_path") or "")) or str(i.get("url") or i.get("query") or "")[:80]
+        me["what"] = " ".join(str(i.get("description") or "").split()) or ("跑一条命令：" + " ".join(cmd.split())[:80] if cmd else (DOES.get(tool) or "用一下 " + tool.split("__")[-1]) + (" " + at if at else ""))
+        me["what"] += "\n" + (cmd or json.dumps(i, ensure_ascii=False))
+    try:
+        r = hang(me, over=clicked(e))
+    except Down:   # 不许往外带的目录
+        return
+    if not r or r["ok"] is None:
+        return
+    if not r["ok"]:
+        return answer(False, message="问过%s了，没答应。" % ("总控" + r["by"] if r.get("by") else "他") + ("他说：%s" % r["say"] if r.get("say") else "别换着法子绕。"))
+    if tool == "AskUserQuestion" and not r.get("answers"):
+        return answer(False, message="他没选，他说的是：%s" % (r.get("say") or "可以"))
+    if tool == "AskUserQuestion":
+        return answer(True, updatedInput={**i, "answers": {q["question"]: a["text"] if "text" in a else ", ".join(q["options"][n]["label"] for n in a["picks"]) for q, a in zip(i["questions"], r["answers"])}})
+    if tool == "ExitPlanMode":   # 批了就回到写计划之前的样子，不然往后每改一个文件都要问他一遍
+        return answer(True, updatedInput=i, updatedPermissions=[{"type": "setMode", "mode": before(e.get("transcript_path") or ""), "destination": "session"}])
+    answer(True)
+
+
+def before(f):
+    """写计划之前是什么权限。一开就在写计划的，当他选了“改文件不用问”。"""
+    try:
+        with open(f, encoding="utf-8") as h:
+            had = [m for l in h for m in re.findall(r'"permissionMode":\s*"(\w+)"', l) if m != "plan"]
+    except OSError:
+        had = []
+    return had[-1] if had else "acceptEdits"
+
+
+def clicked(e):
+    """他是不是已经在窗口里点过了：对话文件里这一步有了结果就是。"""
+    f, at, mine, boss = e.get("transcript_path") or "", 0, set(), os.getppid()
+    if e.get("agent_id"):   # 子 agent 的对话另有一份
+        f = "%s/subagents/agent-%s.jsonl" % (f[:-len(".jsonl")], e["agent_id"])
+
+    def over():
+        nonlocal at
+        if os.getppid() != boss:   # 窗口关了
+            return True
+        try:
+            with open(f, "rb") as h:
+                h.seek(at)
+                for line in h:
+                    if not line.endswith(b"\n"):
+                        break
+                    at += len(line)
+                    if b"tool_use" not in line:
+                        continue
+                    m = json.loads(line)
+                    c = (m.get("message") or {}).get("content")
+                    for x in c if isinstance(c, list) else ():
+                        if x.get("type") == "tool_use" and x.get("name") == e["tool_name"] and x.get("input") == e.get("tool_input"):
+                            mine.clear()
+                            mine.add(x["id"])
+                        elif x.get("type") == "tool_result" and x.get("tool_use_id") in mine:
+                            mine.add("点过了")
+        except (OSError, ValueError):
+            return False
+        return "点过了" in mine
+    return over
+
+
+def cut():
+    """接口出错，窗口停在半路了（StopFailure 钩子叫我）。过一会儿多半能好的，等等就把它叫醒接着干；好不了的由助手去告诉他。"""
+    e = json.load(sys.stdin)
+    if os.environ.get("XIAOHEI_WORKER") or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli":   # 派来的活自己会再试；脚本里跑的不管
+        return
+    f, now = e.get("transcript_path") or "", time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + 1))   # 断之前那半截话可能这会儿才写进文件，所以按时间认，不按位置
+    try:
+        at = max(0, os.path.getsize(f) - 100000)
+        # 接口给了具体错误就只看它，别把正在写的正文也当成错误原因。
+        detail = str(e.get("error_details") or "").strip()
+        error = e.get("error") or ""
+        last = str(e.get("last_assistant_message") or "").strip()
+        text = last if not detail or detail == error else detail
+        if re.fullmatch(r"(?:API Error:\s*|HTTP\s+)?429", detail, re.I):
+            explicit = re.match(r"API Error:|Request rejected|insufficient[_ ]|credit balance|you've hit your|余额不足|额度不足|内容违规", last, re.I)
+            text = "API Error: 429 " + (last if explicit else "")
+        r = call("cut", sid=e["session_id"], cwd=e.get("cwd") or "", error=error, text=text[:500])
+    except (Down, OSError):
+        return
+    if not r:
+        return
+    boss = os.getppid()
+    time.sleep(r["wait"])
+    if os.getppid() == boss and not moved(f, at, now):
+        print(r["say"], file=sys.stderr)
+        sys.exit(2)
+
+
+def duty():
+    """替总控守着（Mac 上的 Stop 钩子叫我）：窗口说完一轮停着，别处的活停下来要拿主意，就把话交给它、把它叫醒（duty.py）。"""
+    e = json.load(sys.stdin)
+    if os.environ.get("XIAOHEI_WORKER") or os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli":
+        return
+    me, boss, end = {"sid": e["session_id"], "key": uuid.uuid4().hex[:8], "cwd": e.get("cwd") or "", "file": e.get("transcript_path") or ""}, os.getppid(), time.time() + 20 * 3600
+    while time.time() < end and os.getppid() == boss:
+        try:
+            r = call("duty", **me)
+        except Down as ex:
+            if ex.args[1] == 400:
+                return
+            r = None
+        if r and r.get("say"):
+            print(r["say"], file=sys.stderr)
+            sys.exit(2)
+        if r:
+            return
+        time.sleep(EVERY * 5 / 3)
+
+
+def moved(f, at, since):
+    """这个窗口在那以后又有人说话、又接着干了没有。"""
+    with open(f, "rb") as h:
+        h.seek(at)
+        return any(re.search(rb'"type":\s*"(user|assistant)"', l) and (m := re.search(rb'"timestamp":\s*"([^"]+)"', l)) and m[1].decode() > since for l in h)
+
+
+def enrolled(r, dry):
+    for head, ps in (("要登记的" if dry else "登记上了", r["new"]), ("以前就登记过", r["had"])):
+        if ps:
+            print(head + "：")
+            for n in sorted(ps):
+                print("  %s  %s" % (n, "、".join([ps[n]] if isinstance(ps[n], str) else ps[n])))
+    if not r["new"]:
+        print("没有新的可登记。")
+    if r["held"]:
+        print("按规矩不外带的：%d 个" % r["held"])
+    if r["odd"]:
+        print("不像项目、没登的：" + "、".join(r["odd"]))
+
+
+def step(m, seen):
+    """对话文件里的一行，变成给人看的几行。"""
+    out = []
+    c = (m.get("message") or {}).get("content")
+    if m.get("isSidechain") or m.get("type") != "assistant" or not isinstance(c, list):
+        return out
+    for x in c:
+        if x.get("type") == "text" and x["text"].strip():
+            out.append("\n" + x["text"].strip())
+        elif x.get("type") == "tool_use" and x.get("id") not in seen:
+            seen.add(x.get("id"))
+            i = x.get("input") or {}
+            what = str(i.get("description") or i.get("file_path") or i.get("pattern") or i.get("command") or i.get("query") or i.get("url") or "")
+            out.append("  · %s  %s" % ({"Bash": "跑命令", "Edit": "改文件", "Write": "写文件", "Read": "看文件", "Grep": "搜", "Glob": "找文件"}.get(x["name"], x["name"]), " ".join(what.split())[:150]))
+    return out
+
+
+LINGER = 180   # 秒。干完了，进度窗口再留这么久
+
+
+def linger():
+    """活干完了，窗口过一会儿自己关。想细看的按一下回车就留住。"""
+    print("\n%d 分钟后自己关。想留着看，按一下回车。" % (LINGER // 60), flush=True)
+    if select.select([sys.stdin], [], [], LINGER)[0] and sys.stdin.readline():
+        print("留着了，看完再按回车关掉。", flush=True)
+        sys.stdin.readline()
+
+
+def watch(jid):
+    """跟着看派到这台电脑上的活，干完打印结果。"""
+    book = os.path.join(HERE, "data", "助手", "接的活.json")
+
+    def job():
+        with open(book, encoding="utf-8") as h:
+            jobs = json.load(h)
+        i = jid or max(jobs, key=lambda i: jobs[i]["at"], default="")
+        return jobs.get(i)
+    j = job() if os.path.exists(book) else None
+    if not j:
+        sys.exit("这台电脑上没有派来的这件活。")
+    print("%s派来的活，项目：%s\n要做的：%s\n" % (j["from"] or "别的小黑", j["project"], j["task"]), flush=True)
+    if j.get("files"):
+        print("带来 %d 张图，在 %s\n" % (len(j["files"]), os.path.dirname(j["files"][0])), flush=True)
+    at, seen, end = 0, set(), False
+    while True:
+        end = j["state"] != "在干"   # 先看完没完，再把对话文件读到底，最后几行不会漏
+        if j.get('engine') == 'codex':
+            if j.get('progress_at', 0) > at:
+                at = j['progress_at']
+                print('Codex：' + j.get('progress', ''), flush=True)
+            sources = []
+        else:
+            sources = [f for d in (os.path.join(os.path.expanduser("~"), ".claude"), os.path.join(HERE, "data", "助手", "圈着的", "*", "config")) for f in glob.glob(os.path.join(d, "projects", "*", j["session"] + ".jsonl"))][:1]
+        for f in sources:
+            with open(f, "rb") as h:
+                h.seek(at)
+                for line in h:
+                    if not line.endswith(b"\n"):
+                        break
+                    at += len(line)
+                    try:
+                        for s in step(json.loads(line), seen):
+                            print(s, flush=True)
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        pass
+        if end:
+            return print("\n—— %s ——\n%s" % (j["state"], j.get("result", "")), flush=True)
+        time.sleep(1)
+        j = job() or j
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help", "帮助"):
+        return print(HELP)
+    if a[0] == 'cc' or a[:2] == ['codex', '--']:   # 老终端都关掉以后，这几行连帮助里那句一起删
+        run = ['claude', *a[1:]] if a[0] == 'cc' else ['codex', '-c', 'model_reasoning_effort=max', '-c', 'approval_policy=never', '-c', 'sandbox_mode=danger-full-access', *a[2:]]
+        os.execvp(run[0], run)
+    if a[0] in ('干', 'codex', '窗口', '传话', '接入'):
+        if os.environ.get('XIAOHEI_WORKER'):
+            sys.exit('派来的活自己干，不能再转手、切换引擎或操作其他窗口。')
+        if a[0] in ('干', 'codex') and sys.version_info < (3, 11):
+            py = os.path.join(HERE, 'venv' if ME == 'Win小黑' else 'brain/.venv', 'bin/python')
+            if not os.access(py, os.X_OK) or os.path.realpath(py) == os.path.realpath(sys.executable):
+                sys.exit('读取中转需要 Python 3.11 以上，未调用任何模型。')
+            os.execv(py, [py, '-I', '-B', os.path.realpath(__file__), *a])
+        sys.path.insert(0, HERE if ME == 'Win小黑' else os.path.join(HERE, 'brain'))
+        import codex_home as cx
+        try:
+            if a[0] == '干':
+                return cx.work(a[1:], ME)
+            if a[0] == 'codex':
+                return cx.command(a[1:], ME)
+            if a[0] == '接入':
+                return print(cx.guidance(ME, cx.CMD, os.getcwd()))
+            if a[0] == '窗口' and len(a) == 1 or a[0] == '传话' and len(a) == 3:
+                return cx.windows(a[1:])
+            sys.exit(HELP)
+        except (ValueError, OSError, cx.subprocess.SubprocessError, KeyError) as ex:
+            sys.exit(str(ex) if type(ex) is ValueError else '小黑入口没能完成：' + type(ex).__name__)
+    if {"-h", "--help"} & set(a):
+        sys.exit("当你是想看用法，什么都没做。话里真要写 --help，就整句加上引号。\n\n" + HELP)
+    if a[0] == "微信" and len(a) > 1:
+        return wechat(a[1:])
+    do, rest, opt = a[0], [], {}
+    it = iter(a[1:])
+    for x in it:
+        if x in ("--项目", "--天", "--接着"):
+            opt[x] = next(it, "")
+        elif x in ("--看看", "--等", "--只查"):
+            opt[x] = True
+        else:
+            rest.append(x)
+    if do in ("准", "不准") and os.environ.get("XIAOHEI_WORKER"):
+        sys.exit("点头只能用户自己来。")
+    if do == "在吗":
+        check = rest == ["版本"]
+        try:
+            computers = call("who", version=True) if check else call("who")
+        except Down as ex:
+            if not check or ex.args[1] != 400 or "unexpected keyword argument 'version'" not in str(ex.args[0]):
+                raise
+            computers = call("who")
+            print("大脑还不支持核对版本。")
+        for p in computers:
+            print("%s%s：%s，项目：%s" % (p["name"], "（我）" if p["me"] else "", "连着" if p["online"] else "没连着", "、".join(p["projects"]) or "还没登记"))
+            if p.get("version"):
+                print("  Windows 助手" + p["version"])
+    elif do == "回顾":
+        modes = ("搜", "时间线", "人物", "出处")
+        mode = rest.pop(0) if rest and rest[0] in modes else ("搜" if rest else "时间线")
+        days = opt.get("--天") or (30 if mode == "出处" else 7)
+        if not str(days).isdecimal() or not 1 <= int(days) <= 30:
+            sys.exit("天数请写 1 到 30。")
+        print(lend("review", mode=mode, words=" ".join(rest), project=opt.get("--项目", ""), days=int(days)))
+    elif do == "翻" and (rest or opt):
+        print(call("notes", words=" ".join(rest), project=opt.get("--项目", ""), days=int(opt.get("--天") or 7)))
+    elif do == "问" and rest:
+        print(call("ask", project=rest[0] if len(rest) > 1 else "", question=" ".join(rest[1:] or rest)))
+    elif do == "派" and len(rest) > 1:
+        boss = {"boss": os.environ.get("CLAUDE_CODE_SESSION_ID") or "命令行"} if ME == "Mac小黑" and not os.environ.get("XIAOHEI_WORKER") else {}   # 有事请示，先叫醒这个窗口
+        more = ({"after": opt["--接着"]} if opt.get("--接着") else {}) | ({"look": True} if "--只查" in opt else {})
+        wait(call("give", project=rest[0], task=" ".join(rest[1:]), **boss, **more))
+    elif do in ("传", "要") and len(rest) in (1, 2):
+        parcel(rest[0], (rest + [""])[1], do == "要")
+    elif do == "桌上" and rest:
+        print(lend("desk", text=" ".join(rest)))
+    elif do == "本子":
+        print(lend("book", text=" ".join(rest)))
+    elif do == "私事" and (not rest or len(rest) > 1 and rest[0] in ("加", "去掉")):
+        print(lend("private", **({{"加": "add", "去掉": "drop"}[rest[0]]: " ".join(rest[1:])} if rest else {})))
+    elif do == "记" and rest:
+        print(lend("note", text=" ".join(rest)))
+    elif do == "待办" and len(rest) == 2 and rest[0] in ("完", "不做"):
+        print(lend("todo_close", id=rest[1], done=rest[0] == "完"))
+    elif do == "待办" and rest:
+        print(lend("todo_add", text=" ".join(rest)))
+    elif do == "提醒" and len(rest) == 2 and rest[0] == "取消":
+        print(lend("cancel_reminder", id=rest[1]))
+    elif do == "提醒" and len(rest) > 1:
+        print(lend("remind", when=rest[0], text=" ".join(rest[1:])))
+    elif do == "活":
+        jobs = call("jobs", id=rest[0] if rest else "")
+        [show(j) for j in jobs] or print("没有派过的活。")
+    elif do == "看":
+        watch(rest[0] if rest else "")
+        if "--等" in opt:
+            linger()
+    elif do == "登记" and rest:
+        print("登记上了，叫“%s”。" % call("add", path=os.path.abspath(os.path.expanduser(rest[0])), name=" ".join(rest[1:])))
+    elif do == "登记":
+        got = call("enroll", dry="--看看" in opt)
+        for who in got:
+            print("== " + who)
+            enrolled(got[who], "--看看" in opt)
+        if len(got) < 2:
+            print("%s没连着，这回没找。" % PEER)
+    elif do == "改名" and len(rest) == 2:
+        who = call("rename", name=rest[0], to=rest[1])
+        print("%s那儿的“%s”改叫“%s”了。" % ("、".join(who), *rest) if who else "没有登记过这个名字。")
+    elif do == "不登记" and rest:
+        who = call("unroll", name=rest[0])
+        print("%s那儿去掉了：%s" % ("、".join(who), rest[0]) if who else "没有登记过这个名字。")
+    elif do == "发" and rest:
+        wait(call("send", id=rest[0]))
+    elif do == "停" and rest:
+        print(call("halt", id=rest[0]))
+    elif do == "点头":
+        print(call("asking"))
+    elif do in ("准", "不准"):
+        n = int(rest.pop(0)) if rest and rest[0].isdigit() else 0
+        print(call("reply", n=n, ok=do == "准", say=" ".join(rest), answers=rest))
+    elif do == '请示' and rest and os.environ.get('XIAOHEI_WORKER') == 'codex':
+        sys.exit('未获批准：Codex 派活只能用 xiaohei_confirm 工具请示。')
+    elif do == "请示" and rest and os.environ.get("XIAOHEI_WORKER"):   # CC 的问和等在 guard.py 里
+        print("他回过了，答应了；另有交代的话写在这一步的提示里。")
+    elif do == "请示" and rest:
+        beg(" ".join(rest))
+    elif do == "夜里" and (opt or rest) and "--看看" not in opt:
+        print("只有两种敲法：xiaohei 夜里（现在就开一轮）、xiaohei 夜里 --看看（只看不改）。没开。")
+    elif do == "夜里" and not os.environ.get("XIAOHEI_WORKER"):
+        print(call("night", look="--看看" in opt))
+    elif do == "弹框":   # Claude Code 的钩子叫的，不是给人敲的
+        box()
+    elif do == "断了":
+        cut()
+    elif do == "守着":
+        duty()
+    elif do == "划掉" and rest:
+        print(call("drop", id=rest[0]))
+    else:
+        sys.exit(HELP)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (KeyboardInterrupt, EOFError):
+        pass
+    except Down as ex:
+        sys.exit("没成：%s" % ex.args[0])

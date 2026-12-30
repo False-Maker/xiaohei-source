@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+{# 按日报内容的日期，从周一到周日。配色和图标共用一个选择。 #}
+{% set theme = ['alien', 'whale', 'panther', 'eagle', 'octopus', 'dragon', 'human'][day.weekday()] %}
+{% set label = {'alien': '未知生命体', 'whale': '深海巨鲸', 'panther': '暗夜黑豹', 'eagle': '苍穹金雕', 'octopus': '深渊章鱼', 'dragon': '东方神龙', 'human': '超维人类'}[theme] %}
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<style>
+  html { background: #ff00ff; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  [data-theme="alien"] {
+    --bg: #0e0912; --ink: #fff8f4; --text: #e9dcdf; --silver: #c1a7ac;
+    --accent: #ff967d; --highlight: #ffb997; --glow: #361621; --panel: #291525;
+    --bar: #ff744e; --base: #973b68; --peak: #fff3ab;
+  }
+  [data-theme="whale"] {
+    --bg: #040a1d; --ink: #f3f9ff; --text: #d9e6fa; --silver: #a1badc;
+    --accent: #78e7ff; --highlight: #a4eaff; --glow: #0b3152; --panel: #0c1c40;
+    --bar: #69cfff; --base: #4274e4; --peak: #66faf9;
+  }
+  [data-theme="panther"] {
+    --bg: #030a0f; --ink: #f5fcff; --text: #dae9eb; --silver: #9ab9c2;
+    --accent: #60f8d5; --highlight: #a3ffe3; --glow: #0a3738; --panel: #0b202a;
+    --bar: #58e0c7; --base: #158089; --peak: #92ffda;
+  }
+  [data-theme="eagle"] {
+    --bg: #080f1e; --ink: #f6faff; --text: #deeaff; --silver: #a5bada;
+    --accent: #83bbff; --highlight: #cde5ff; --glow: #0e325e; --panel: #14223a;
+    --bar: #75b9ff; --base: #306fff; --peak: #e1f7ff;
+  }
+  [data-theme="octopus"] {
+    --bg: #0b081b; --ink: #fbf8ff; --text: #e5dff9; --silver: #b5aad6;
+    --accent: #c9a1ff; --highlight: #e1c3ff; --glow: #32155b; --panel: #1c1640;
+    --bar: #cb93ff; --base: #7542dc; --peak: #ffa973;
+  }
+  [data-theme="dragon"] {
+    --bg: #100b0a; --ink: #fff9ef; --text: #f0e3d3; --silver: #cdb5a0;
+    --accent: #ffc063; --highlight: #ffdb90; --glow: #47220c; --panel: #29170f;
+    --bar: #ffb859; --base: #d54712; --peak: #fff4ae;
+  }
+  [data-theme="human"] {
+    --bg: #f3f6f9; --ink: #101f33; --text: #293d57; --silver: #486079;
+    --accent: #a23a11; --highlight: #a23a11; --glow: #d6e9fc; --panel: #e9eff7;
+    --bar: #336ca6; --base: #75b3df; --peak: #c24914;
+  }
+  body {
+    width: 540px; background: var(--bg); color: var(--ink);
+    font: 21px/1.55 "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+    font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+    --digits: "Helvetica Neue","Segoe UI",Arial,sans-serif;
+    --line: color-mix(in srgb,var(--silver) 23%,transparent);
+    --rule: linear-gradient(90deg,var(--line),transparent 97%);
+    --shadow: color-mix(in srgb,var(--bg) 85%,transparent);
+  }
+  h1, h2 { text-wrap: balance; word-break: break-all; }
+  p { text-wrap: pretty; word-break: break-all; }
+  .cover { position: relative; isolation: isolate; padding: 22px 28px 0; }
+  .cover::before {
+    content:""; position:absolute; inset:0; z-index:-1; height:465px;
+    background: linear-gradient(var(--shadow),transparent 18%,transparent 64%,var(--bg) 99%),
+                var(--cover) center top/100% auto no-repeat;
+  }
+  .mast, .stamp, .tag, .stats, .peak-note, .axis, .title, .sign { display: flex; align-items: center; }
+  .mast, .stats, .peak-note, .axis, .sign { justify-content: space-between; }
+  .mast { gap: 12px; min-height: 34px; align-items: flex-start; }
+  .tag { gap: 10px; font-weight: 600; letter-spacing: 2px; white-space: nowrap; font-size: 19px; }
+  .tag svg { color: var(--accent); }
+  .stamp, .mast { text-shadow: 0 1px 6px var(--bg), 0 0 18px var(--bg); }
+  .group { color: var(--ink); text-align: right; font-size: 16px; line-height: 29px; }
+  .stamp { margin-top: 298px; gap: 11px; color: var(--accent); font-size: 16px; letter-spacing: 2px; font-weight: 500; }
+  .stamp b { font: 500 18px/1.2 var(--digits); letter-spacing: 1.5px; }
+  .stamp::after { content:""; flex: 1; height: 1px; background: linear-gradient(90deg,var(--accent),transparent 95%); opacity: .5; }
+  .stamp em { order: 1; font: inherit; letter-spacing: 3px; }
+  .stamp span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+  h1 { font-size: 37px; letter-spacing: .4px; font-weight: 700; line-height: 1.24; margin: 10px 0 16px; }
+  h1.long { font-size: 32px; }
+  h1 strong { color: var(--highlight); font-weight: inherit; }
+  .lead { color: var(--text); }
+  .coverage { color: var(--text); font-size: 17px; margin-top: 12px; }
+  .stats { margin: 21px 0 0; padding: 21px 28px 20px; gap: 25px;
+    background: radial-gradient(ellipse 100% 170% at 12% 120%,var(--glow),transparent 75%),
+                linear-gradient(117deg,var(--bg),var(--panel) 68%,var(--bg));
+    border-block: 1px solid var(--line);
+  }
+  .metric { font-size: 16px; color: var(--text); white-space: nowrap; min-width: 62px; }
+  .metric b { font: 500 43px/1.1 var(--digits); letter-spacing: -1px; color: var(--ink); display: block; margin-bottom: 3px; }
+  .metric b.big { font-size: 34px; }
+  .trend { flex: 1; min-width: 0; padding-left: 22px; border-left: 1px solid var(--line); }
+  .peak-note { font-size: 15px; color: var(--text); flex-wrap: wrap; gap: 4px; }
+  .peak-note b { font-weight: 500; color: var(--accent); }
+  .bars { display: flex; align-items: flex-end; height: 35px; gap: 4px; margin: 7px 0; }
+  .bars i { flex: 1; border-radius: 4px; min-height: 1px; background: linear-gradient(var(--bar),var(--base)); }
+  .bars .peak { background: linear-gradient(var(--ink),var(--peak)); box-shadow: 0 0 11px color-mix(in srgb,var(--peak) 50%,transparent); }
+  [data-theme="alien"] .bars { padding-inline: 4px; }
+  [data-theme="alien"] .bars i { border-radius: 0; transform: skewX(-10deg); }
+  [data-theme="panther"] .bars { gap: 4px; }
+  [data-theme="panther"] .bars i { border-radius: 1px; box-shadow: inset 0 2px var(--accent); }
+  [data-theme="eagle"] .bars i { border-radius: 0; clip-path: polygon(0 15%,100% 0,100% 100%,0 100%); }
+  [data-theme="octopus"] .bars i { position: relative; overflow: hidden; }
+  [data-theme="octopus"] .bars i::after { content: ""; position: absolute; inset: 0 0 auto; aspect-ratio: 1; border-radius: 50%; background: var(--highlight); }
+  [data-theme="dragon"] .bars i { border-radius: 6px 0 1px 0; }
+  [data-theme="human"] .bars i { border-radius: 0; }
+  [data-theme="human"] .bars .peak { background: var(--peak); }
+  .axis { font: 13px/1 var(--digits); color: var(--silver); }
+  main { padding: 0 28px; background: linear-gradient(95deg,color-mix(in srgb,var(--panel) 36%,transparent),transparent 38%); }
+  article { position: relative; padding: 25px 0 26px; }
+  article + article::before { content:""; position: absolute; inset: 0 0 auto; height: 1px; background: var(--rule); }
+  .title { gap: 10px; margin-bottom: 15px; }
+  .index { flex: 0 0 51px; font: 500 30px/1 var(--digits); letter-spacing: -.7px; color: var(--accent); }
+  h2 { flex: 1; min-width: 0; font-size: 25px; font-weight: 600; line-height: 1.34; }
+  .state { flex: none; font-size: 16px; color: var(--accent); }
+  .state.open { color: var(--highlight); }
+  .state.talk { color: var(--silver); }
+  .step { display: grid; grid-template-columns: 61px minmax(0,1fr); color: var(--text); }
+  .step + .step { margin-top: 11px; }
+  time { font: 500 16px/32px var(--digits); color: var(--silver); }
+  .step:last-child time { color: var(--accent); }
+  .next { padding: 23px 28px 25px; border-block: 1px solid var(--line);
+    background: radial-gradient(ellipse 70% 90% at 0 0,var(--glow),transparent),var(--panel); }
+  .next h2 { margin-bottom: 14px; color: var(--highlight); letter-spacing: 2px; }
+  .next p { position: relative; padding-left: 28px; color: var(--ink); }
+  .next p + p { margin-top: 10px; }
+  .next p::before { content:""; position:absolute; left: 1px; top: .56em; width: 9px; height: 9px;
+    border: 1.5px solid var(--accent); border-radius: 50%; box-shadow: 0 0 10px var(--line); }
+  footer { padding: 19px 28px 21px; color: var(--silver); font-size: 15px; border-top: 1px solid var(--line); }
+  .next + footer { border: none; }
+  .sign b { font-weight: 500; letter-spacing: 2px; color: var(--accent); }
+  .credit { margin-top: 12px; text-align: left; color: var(--silver); font: 12px/1.6 var(--digits); }
+  .credit div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+  .credit a { white-space: nowrap; color: inherit; text-decoration: none; }
+  /* 长稿收紧行距和分隔，仍保留每个要点和原始时间。 */
+  .dense { font-size: 19px; line-height: 1.47; }
+  .dense article { padding: 17px 0 18px; }
+  .dense .title { margin-bottom: 10px; }
+  .dense h2 { font-size: 23px; }
+  .dense .index { font-size: 26px; }
+  .dense time { line-height: 28px; }
+  .dense .step + .step { margin-top: 7px; }
+  .dense .next p + p { margin-top: 7px; }
+  .dense .next h2 { margin-bottom: 10px; }
+  .full { font-size: 16.25px; line-height: 1.34; }
+  .full main { padding-inline: 21px; }
+  .full .step { grid-template-columns: 51px minmax(0,1fr); }
+  .full .index { flex-basis: 41px; font-size: 23px; }
+  .full article { padding: 12px 0; }
+  .full h2 { font-size: 19.5px; }
+  .full .state { font-size: 14px; }
+  .full .title { column-gap: 8px; margin-bottom: 8px; }
+  .full .step + .step { margin-top: 5px; }
+  .full time { font-size: 15px; line-height: 22px; }
+  .full .next { padding: 16px 21px 18px; }
+  .full .lead { font-size: 18px; }
+  /* 每天使用主题色生成封面，不携带图片或远程资源。 */
+  body { --cover: radial-gradient(ellipse at 80% 20%, var(--highlight) 0, transparent 35%),
+           linear-gradient(135deg, var(--panel), var(--base) 60%, var(--glow)); }
+</style>
+</head>
+{% set est = namespace(rows=0) %}
+{% for t in topics %}
+  {% set est.rows = est.rows + 3 + (t.title|length > 14) %}
+  {% for p in t.points %}{% set est.rows = est.rows + ((p.text|default(p)|length + 17) // 18) + 0.35 %}{% endfor %}
+{% endfor %}
+{% for t in todo %}{% set est.rows = est.rows + ((t|length + 20) // 21) + 0.35 %}{% endfor %}
+<body data-theme="{{ theme }}"{% if est.rows > 86 %} class="dense{{ ' full' if est.rows > 113 else '' }}"{% endif %}>
+<header class="cover">
+  <div class="mast">
+    <div class="tag">
+      <svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        {% if theme == "alien" %}
+          <ellipse cx="15" cy="15" rx="12" ry="7" transform="rotate(-34 15 15)"/><ellipse cx="15" cy="15" rx="12" ry="7" transform="rotate(34 15 15)"/><circle cx="15" cy="15" r="2" fill="currentColor"/>
+        {% elif theme == "whale" %}
+          <path d="M2 10Q8 5 15 9.5T28 9M2 15.5Q8 10.5 15 15T28 14.5M2 21Q8 16 15 20.5T28 20"/>
+        {% elif theme == "panther" %}
+          <path d="M2 15Q15 1 28 15Q15 29 2 15Z"/><path d="M15 9Q9 15 15 21Q21 15 15 9Z" fill="currentColor"/>
+        {% elif theme == "eagle" %}
+          <path d="M2 7L15 12L28 7M5 13L15 17L25 13M10 20L15 23L20 20"/>
+        {% elif theme == "octopus" %}
+          <path d="M9 15C5 1 25 1 21 15M3 18Q10 24 12 15M15 14V26M18 15Q20 24 27 18"/>
+        {% elif theme == "dragon" %}
+          <path d="M4 20C4 4 25 1 26 12C27 22 12 24 11 16C10 11 16 10 18 13M22 6L24 2M16 6L15 2M7 14L2 13M5 23L13 27"/>
+        {% else %}
+          <path d="M7 3C7 13 23 17 23 27M23 3C23 13 7 17 7 27M8 6H22M10 10H20M10 20H20M8 24H22"/>
+        {% endif %}
+      </svg>群聊日报
+    </div>
+    <div class="group">{{ group }}</div>
+  </div>
+  <div class="stamp"><b>{{ day.strftime('%Y.%m.%d') }}</b><span></span>周{{ week }}<em>{{ label }}</em></div>
+  <h1{% if headline|length > 16 %} class="long"{% endif %}>{% for line in title_lines|default([headline]) %}{% if loop.first %}{{ line }}{% else %}<br><strong>{{ line }}</strong>{% endif %}{% endfor %}</h1>
+  {% if lead %}<p class="lead">{{ lead }}</p>{% endif %}
+  {% if coverage %}<p class="coverage">{{ coverage }}</p>{% endif %}
+</header>
+<section class="stats">
+  <div class="metric"><b{% if n > 9999 %} class="big"{% endif %}>{{ n }}</b>条消息</div>
+  <div class="metric"><b>{{ people }}</b>人发言</div>
+  <div class="trend">
+    <div class="peak-note"><span>高峰 {{ '%02d'|format(peak) }}–{{ '%02d'|format(peak+1) }} 点</span><b>{{ hours[peak] }} 条</b></div>
+    <div class="bars">{% for h in bars %}<i{% if loop.index0 == peak %} class="peak"{% endif %} style="height:{{ h }}%"></i>{% endfor %}</div>
+    <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+  </div>
+</section>
+<main>
+  {% for t in topics %}
+  <article>
+    <div class="title">
+      <span class="index">{{ '%02d'|format(loop.index) }}</span>
+      <h2>{{ t.title }}</h2>
+      {% if t.state %}<span class="state{% if t.state in ['有分歧','待确认','推进中'] %} open{% elif t.state == '交流' %} talk{% endif %}">{{ t.state }}</span>{% endif %}
+    </div>
+    {% for p in t.points %}<div class="step"><time>{{ p.time }}</time><p>{{ p.text|default(p) }}</p></div>{% endfor %}
+  </article>
+  {% endfor %}
+</main>
+{% if todo %}
+<section class="next">
+  <h2>待跟进</h2>
+  {% for t in todo %}<p>{{ t }}</p>{% endfor %}
+</section>
+{% endif %}
+<footer>
+  <div class="sign"><b>小黑整理</b><span>仅统计可见的群友发言</span></div>
+</footer>
+</body>
+</html>

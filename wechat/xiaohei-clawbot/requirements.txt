@@ -1,0 +1,12 @@
+# 归档时在 WSL / Python 3.14 使用的直接依赖；不含服务端和 Windows 组件。
+requests==2.34.2
+cryptography==51.0.1
+openai==3.76.1
+qrcode==8.3.1
+Pillow==13.0.0
+numpy==2.5.5
+soundfile==0.14.0
+openpyxl==3.1.5
+pypdfium2==5.16.1
+imageio-ffmpeg==0.8.2
+opencv-python-headless==5.1.0.95

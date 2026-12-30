@@ -1,0 +1,15 @@
+[Unit]
+Description=小黑接微信官方接口（ClawBot）
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/projects/xiaohei-clawbot/venv/bin/python %h/projects/xiaohei-clawbot/clawbot.py 跑
+Environment=PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=5
+TimeoutStopSec=100
+KillMode=mixed
+UMask=0077
+
+[Install]
+WantedBy=default.target
