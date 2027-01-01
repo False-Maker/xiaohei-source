@@ -164,6 +164,20 @@ class Send(Files):
         self.assertEqual(len(self.files), F.MOST)
         self.assertIn("还有 2 个没发", self.words[-1][1])
 
+    def test_uncertain_attachment_stops_retries(self):
+        self.answers = [{"uncertain": True}]
+        self.done(self.make("回执.pdf"))
+        self.assertEqual((len(self.files), self.naps), (1, []))
+        self.assertIn(G.UNSURE, self.words[-1][1])
+
+    def test_uncertain_text_stops_task_and_attachments(self):
+        self.b._write = G.AgentMixin._write.__get__(self.b)
+        self.b.wx.send_at = mock.Mock(return_value={"uncertain": True})
+        self.done(self.make("说明.pdf"))
+        self.b.wx.send_at.assert_called_once()
+        self.assertEqual(self.b.tasks.jobs()[0]["owed"], 0)
+        self.assertEqual((self.files, self.naps), ([], []))
+
     def test_没粘上再来_按过回车的不再来(self):
         self.answers = ["没能确认打开的是", ""]
         self.done(self.make("a.pdf"))

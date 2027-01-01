@@ -2657,6 +2657,14 @@ class WXBot(AgentMixin):
         log(level="ERROR", message=f"{nickname} 删除监听校验失败，子窗口仍存在，保留在动态监听列表")
         return False
 
+    def attach_groups(self, reader, *, account, allow_send=False, media=None):
+        """在 main 前接好指定群，保留原有授权检查、停用开关和业务权限。"""
+        if self.wx is not None or self._listening_started:
+            raise RuntimeError("已有客户端，请先停稳原实例")
+        rooms = {name: uid for name in self.config.group if (uid := self._configured_room(name))}
+        self.wx = WeChat.for_groups(reader, account=account, rooms=rooms,
+                                    allow_send=allow_send, media=media)
+
     def init_wx_listeners(self):
         """
         初始化微信客户端及各类监听：

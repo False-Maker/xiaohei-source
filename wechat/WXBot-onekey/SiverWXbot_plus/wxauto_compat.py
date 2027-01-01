@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""群客户端接口归档。未提供在线适配器；离线用例显式注入模拟窗口及消息源。"""
+"""Windows 群适配。通过 WeChat.for_groups 显式接入，旧模拟用例仍可独立运行。"""
 from __future__ import annotations
 
 import ctypes
@@ -11,6 +11,7 @@ from datetime import datetime
 from functools import wraps
 from typing import Optional, Dict, Callable, List
 
+import group_adapter
 import group_people
 import kick
 import mention
@@ -23,6 +24,7 @@ import voice_bar
 import wx_content
 from logger import log
 
+from wechatauto.db import Listener
 from wechatauto.guia import WeChatGUI
 from wechatauto import rhythm
 from wechatauto.wx import WeChat as _RepWeChat
@@ -173,7 +175,12 @@ class WeChat:
     _doubt = False                   # 上一条没发成：下一条别信手里开着的，重新搜
 
     def __init__(self, version: str = None, **kw):
-        raise RuntimeError("归档副本没有在线群客户端，只支持离线测试。")
+        raise RuntimeError("未接入账号，请显式调用 WeChat.for_groups 并提供获准的读取对象和群名单。")
+
+    @staticmethod
+    def for_groups(reader, *, account, rooms, allow_send=False, media=None):
+        """只使用调用者现有的授权。默认只监听，不碰窗口、鼠标和剪贴板。"""
+        return GroupWeChat(reader, account, rooms, allow_send=allow_send, media=media)
 
     # -- 昵称 / username 互转 --------------------------------------------------
     def bind(self, name: str, wxid: str) -> None:
@@ -957,3 +964,197 @@ class WeChat:
 
     def SwitchToChat(self, *a, **k):
         return True
+
+
+class GroupListener(Listener):
+    """保留 SDK 的逐群队列，不注册全局监听，不与其他入口共用进度文件。"""
+
+    def __init__(self, groups):
+        super().__init__(groups.db, interval=group_adapter.INTERVAL, watermark_file='', max_retries=0)
+        self.groups = groups
+
+    def _poll_once(self):
+        self.groups.poll(self)
+
+
+class GroupChat(CompatChat):
+    """每个回调只持有本次订阅的发送资格。旧窗口不能借用重新注册后的订阅。"""
+
+    def __init__(self, wx, sub):
+        super().__init__(wx, sub.name, 'group', sub.uid)
+        self._subscription = sub
+
+    def SendMsg(self, msg, at=None, name=''):
+        return self._wx.SendMsg(msg, self._subscription.name, at, name, subscription=self._subscription)
+
+    def SendFiles(self, filepath=None):
+        return self._wx.send_private_file(filepath, self._subscription.name, 'file', subscription=self._subscription)
+
+
+class GroupWeChat:
+    """只复用消息转换与按群查询。不继承旧客户端的私聊、转发和管理操作。"""
+
+    _message = WeChat._message
+    _behind = WeChat._behind
+    _called = WeChat._called
+    _at = WeChat._at
+    _in_room = WeChat._in_room
+    _display_name = WeChat._display_name
+    _tidy = WeChat._tidy
+    history = WeChat.history
+    recent = WeChat.recent
+    find = WeChat.find
+    members = WeChat.members
+    _mine = WeChat._mine
+
+    def __init__(self, reader, account, rooms, *, allow_send=False, media=None):
+        if type(allow_send) is not bool:
+            raise ValueError('发送开关必须是布尔值')
+        self.groups = group_adapter.Groups(reader, account, rooms)
+        self._db, self.media = self.groups.db, media
+        self.nickname, self._self_wxid = self.groups.nickname, account
+        self._user2name = {uid: name for name, uid in self.groups.rooms.items()}
+        self._members = {}
+        self._listener = None
+        self._window = None
+        if allow_send:
+            from group_window import Windows
+            self._window = Windows(self, WeChatGUI())
+
+    def IsOnline(self):
+        try:
+            return self.groups.online() and (not self._window or self._window.linked())
+        except Exception:
+            return False
+
+    def GetMyInfo(self):
+        if not self.IsOnline():
+            raise RuntimeError('账号已变或群入口停用')
+        return {'id': self._self_wxid, 'nickname': self.nickname}
+
+    def _resolve_user(self, name):
+        uid = self.groups.rooms.get(name, name)
+        if uid not in self.groups.active or not self.groups.title(uid):
+            raise ValueError('群未接入或已退出')
+        return uid
+
+    def title(self, who):
+        return self.groups.title(self._resolve_user(who))
+
+    def follow(self, name, room):
+        if not room or self.groups.rooms.get(name) != room:
+            raise ValueError('请按原有群编号注册')
+
+    def StartListening(self, **kw):
+        if not self.IsOnline():
+            raise RuntimeError('群入口未就绪')
+        if self._listener is None:
+            self._listener = GroupListener(self.groups)
+        self._listener.start()
+
+    def StopListening(self, **kw):
+        listener = self._listener
+        if listener:
+            with self.groups.lock:
+                self._listener = None
+                for uid in tuple(self.groups.active):
+                    self.groups.drop(listener, uid)
+            listener.stop()
+            self._members.clear()
+
+    def AddListenChat(self, nickname=None, callback=None, **kw):
+        if not callable(callback) or nickname not in self.groups.rooms:
+            raise ValueError('请提供已选群及回调')
+        if self._listener is None:
+            self._listener = GroupListener(self.groups)
+
+        def deliver(row, source, sub):
+            def pending():
+                return self._behind(source, sub.uid) if self.groups.current(sub) else []
+
+            msg = self._message(row, sub.uid, pending)
+            if self.groups.current(sub) and msg.attr != 'self':
+                callback(msg, GroupChat(self, sub))
+
+        self.groups.subscribe(self._listener, nickname, deliver)
+        return _RepResponse.success('已注册')
+
+    def RemoveListenChat(self, nickname=None, **kw):
+        uid = self.groups.rooms.get(nickname)
+        if not uid or self._listener is None:
+            return _RepResponse.failure('未注册该群')
+        self.groups.drop(self._listener, uid)
+        self._members.pop(uid, None)
+        return _RepResponse.success('已停止该群')
+
+    def GetSubWindow(self, nickname=None):
+        uid = self.groups.rooms.get(nickname)
+        sub = self.groups.active.get(uid)
+        if sub and self.groups.title(uid) and self.groups.current(sub):
+            return GroupChat(self, sub)
+        return None
+
+    def GetAllSubWindow(self):
+        return [chat for name in self.groups.rooms if (chat := self.GetSubWindow(name))]
+
+    def _send(self, who, kind, value, subscription=None):
+        sub = self.groups.active.get(self.groups.rooms.get(who))
+        listener = self._listener
+        if subscription is not None and sub is not subscription:
+            return _RepResponse.failure('订阅已失效')
+        if (not self._window or not sub or not listener or not listener._thread
+                or not listener._thread.is_alive() or kind not in group_adapter.KINDS or not value):
+            return _RepResponse.failure('未启用发送、未在监听或内容无效')
+        with send_turn.LINE.turn(who):
+            result = self._window.send(sub, kind, value)
+        if result is True:
+            return _RepResponse.success('已确认')
+        if result is False:
+            return _RepResponse.failure('未确认群窗口或输入内容')
+        response = _RepResponse.failure('发送结果未确认，不重发')
+        response['uncertain'] = True
+        return response
+
+    def SendMsg(self, msg, who=None, at=None, name='', *, subscription=None, **kw):
+        if not isinstance(msg, str) or not msg.strip():
+            return _RepResponse.failure('正文为空')
+        if at:
+            if not name:
+                return _RepResponse.failure('缺少称呼')
+            msg = f'{name}，{msg}'
+        return self._send(who, 'text', msg, subscription)
+
+    send_private = SendMsg  # 兼容旧业务方法名，仍然只认已注册的群
+
+    def send_at(self, msg, who, wxid, name):
+        return self.SendMsg(msg, who, at=wxid, name=name)
+
+    def send_private_file(self, path, who, kind, *, subscription=None):
+        if (kind == 'text' or not isinstance(path, (str, os.PathLike))
+                or not os.path.isfile(path) or os.path.islink(path)):
+            return _RepResponse.failure('需要有效的本地附件')
+        return self._send(who, kind, path, subscription)
+
+    def SendFiles(self, who=None, filepath=None, **kw):
+        return self.send_private_file(filepath, who, 'file')
+
+    def missed(self, *args):
+        return []  # 仅从本次订阅起点开始处理
+
+    resend_lost = missed
+
+    def show_private(self, *args):
+        return False
+
+    def open_record(self, *args):
+        return '仅支持已下载的媒体'
+
+    open_video = open_record
+
+    def send_private_voice(self, *args, **kwargs):
+        return _RepResponse.failure('群适配未开启此操作')
+
+    send_all = kick = send_private_voice
+
+    def role(self, *args):
+        return ''

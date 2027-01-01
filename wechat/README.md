@@ -9,6 +9,7 @@ Windows 个人微信只接名单里已核实的群。群提醒和日报只回原
 | 微信收到一条消息，怎么判断、回答、派活、等确认、回传文件 | [从收消息到交付](docs/flow.md) |
 | 离线测试、配置字段、运行依赖、故障定位与回退 | [环境与维护](docs/operations.md) |
 | 哪些文件可以进 Git，怎么核对下一次上传 | [归档边界与检查](docs/privacy.md) |
+| Windows 群客户端如何收发 | [接入示例](接入.md#接群与验收) · [监听与回执](WXBot-onekey/SiverWXbot_plus/group_adapter.py) · [独立窗口](WXBot-onekey/SiverWXbot_plus/group_window.py) |
 | 没有真实账号或服务，想先看用例 | [私聊假服务](xiaohei-clawbot/tests/fake.py) · [通知与重启](xiaohei-clawbot/tests/test_clawbot.py) · [群路由隔离](WXBot-onekey/SiverWXbot_plus/tests/test_group_route.py) |
 
 ## 目录为什么这样放
@@ -35,6 +36,6 @@ python3 -I -B WXBot-onekey/test_golive.py
 
 归档保留两端业务逻辑、面板源码、静态资源、脱敏回归用例及服务定义。真实角色及别名、内部项目、联系人、群和用例中的标识已改成示例；登录、聊天、记忆内容、可执行依赖和历史备份均未携带。提示词中描述的是程序规则，不是实际用户档案。
 
-[电脑助手及云端对话服务](../README.md)与微信端共用角色约定。个人号底层、授权绕过和进程修改工具不在仓库。群适配器仅用于离线模拟，管理端没有内置口令。不要将归档版覆盖到运行目录，也不要在有正式登录的同一用户下试开服务。
+[电脑助手及云端对话服务](../README.md)与微信端共用角色约定。[群适配](接入.md#接群与验收)提供指定群监听、窗口校验、发送及回执。第三方 SDK、登录材料和授权后端另行准备，管理端没有内置口令。不要将归档版覆盖到运行目录，也不要在有正式登录的同一用户下试开服务。
 
-原项目的[许可文件](WXBot-onekey/SiverWXbot_plus/LICENSE)与[前端依赖清单](WXBot-onekey/SiverWXbot_plus/templates/static/vendor/README.txt)一并保留；第三方组件按各自许可使用。仓库保持私有，不设置公开镜像。
+原项目的[许可文件](WXBot-onekey/SiverWXbot_plus/LICENSE)与[前端依赖清单](WXBot-onekey/SiverWXbot_plus/templates/static/vendor/README.txt)一并保留。第三方组件按各自许可使用。公开快照只包含审过的文件，运行目录和个人数据请留在本机。

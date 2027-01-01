@@ -23,13 +23,15 @@ ALLOWED.update(PRIVATE + f for f in ('clawbot', 'tests/run.sh', 'requirements.tx
 ALLOWED.update(PRIVATE + name + '.py' for name in
                'clawbot chat hub ilink mac_delivery media reply_progress scan turns'.split())
 ALLOWED.update(GROUP + name + '.py' for name in '''agent_core agent_glue agent_tasks bot_lifecycle bundle chat_files
-    claude_api config_apply config_defaults config_store day_poster email_send group_make group_memory group_people
+    claude_api config_apply config_defaults config_store day_poster email_send group_adapter group_window
+    group_make group_memory group_people
     group_persona group_route group_talk job_asks job_files kick known_people logger manage memory_store mention
     new_rooms owner_media owner_send pass_on personal_stop plain_text read_file record_media relay resend send_turn
     siver_panel sticker sticker_box voice_bar voices web_server webhook_send wx_common wx_content wxauto_compat wxbot_core'''.split())
 ALLOWED.update(PRIVATE + 'tests/' + name + '.py' for name in '''base fake test_clawbot test_mac_delivery
     test_media test_official test_relay test_sticker test_turns'''.split())
 ALLOWED.update(GROUP + 'tests/' + name + '.py' for name in '''table town test_ca test_day_poster test_group_route
+    test_group_adapter test_group_window
     test_job_asks test_job_files test_lifecycle test_live_words test_mention test_plain_text test_record_media
     test_relay test_results test_same_chat test_turns test_wx_common'''.split())
 

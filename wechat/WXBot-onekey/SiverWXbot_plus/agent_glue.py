@@ -68,6 +68,10 @@ UNSURE, NOT_SENT = "说不准发没发出去，看一眼上面有没有", "微�
 NOTICE_EVERY, NOTICE_RETRY = 5, 60      # 秒：群心跳和失败退避
 
 
+def _uncertain(result):
+    return isinstance(result, dict) and result.get("uncertain") is True
+
+
 def _short(ex):
     return f"[{type(ex).__name__}] {str(ex)[:300]}"
 
@@ -791,6 +795,9 @@ class AgentMixin:
                 if n > 1:
                     log("INFO", f"「{group}」：{word}第 {n} 次发出去了")
                 return True
+            if why == UNSURE:
+                log("WARNING", "群媒体发送结果未确认，不重复发送")
+                return False
             last = wait is None or PRESSED in why
             log("ERROR" if last else "WARNING", f"「{group}」：有{word}第 {n} 次没发出去，{why}" + ("" if last else f"，{wait} 秒后重新打开这个群再来"))
             if last:
@@ -817,7 +824,7 @@ class AgentMixin:
     def _write(self, who, words, where="群聊", key="", at=None):
         """打字前亲眼看到开着的就是这个会话才发。没打开的等一等再来，别的原因不再来，免得说两遍。key：这一份的编号，拆成几条的断了，拿它再来只发剩下的。
 
-        at：(微信编号, 名字)，群里真艾特这个人，只在头一条。提醒到点、派的活有结果、停下来问本人、欢迎新人用；平时回话不艾特。
+        at 只在头一条请求提醒，独立群窗使用文字称呼。点击结果未知时返回 None，不能自动重发。
         """
         room = self._group_room(who)
         if not room or not words or group_route.internal(words) or at and group_route.internal(at[1]):
@@ -829,6 +836,9 @@ class AgentMixin:
                 if self._group_room(who) != room:
                     return False
                 result = self.wx.send_at(part, who, *at) if at and not n else self.wx.send_private(part, who)
+                if _uncertain(result):
+                    log("WARNING", "群消息发送结果未确认，不重复发送")
+                    return None
                 if self._sent(result):
                     break
                 why = self.reply_count_store.send_result_message(result)
@@ -856,6 +866,8 @@ class AgentMixin:
             if self.agent_set.data["brain"]["voice_bar"] and self._send_bar(who, pcm, rate):
                 return ""
             result = self.wx.send_private_file(owner_send.put(owner_send.mp3(pcm, rate), kind, "mp3"), who, "file")
+        if _uncertain(result):
+            return UNSURE
         return "" if self._sent(result) else str(self.reply_count_store.send_result_message(result) or "没发出去")
 
     def _send_bar(self, who, pcm, rate):
@@ -1048,10 +1060,11 @@ class AgentMixin:
                     text = group_route.public(text, q['remote'])
                 if not text or not q.get("what", "").split("\n")[0].strip() or group_route.internal(q["what"].split("\n")[0]):
                     continue  # 没有可公开的原问题，不能只发一个“请点头”
-                if self._write(group, text, f"「{group}」", at=(wxid, j["by_name"])):
+                sent = self._write(group, text, f"「{group}」", at=(wxid, j["by_name"]))
+                if sent:
                     self.job_asks.asked(group, wxid, q)
                     log("INFO", f"派活 {j['id']}：停下来了（{q.get('why')}），在「{group}」问了 {j['by_name']}")
-                elif not self.job_asks.again(q):
+                elif sent is None or not self.job_asks.again(q):
                     # 没问成功不能把随后一句普通的“行”当成授权，也不改问其他人。
                     self.job_asks.abandon(q)
                     log("ERROR", f"派活 {j['id']}：没能在原群问到本人，不再补发")
@@ -1104,6 +1117,8 @@ class AgentMixin:
             if not room or self._group_room(who) != room:
                 return NOT_SENT
             result = self.wx.send_private_file(path, who, kind)
+            if _uncertain(result):
+                return UNSURE
             if self._sent(result):
                 return ""
             why = str(self.reply_count_store.send_result_message(result) or "")
@@ -1130,7 +1145,9 @@ class AgentMixin:
         n = len(parts) if ok else self._half.get(key, 0)
         log("INFO" if ok else "ERROR", f"派活 {j['id']}：{j['state']}，结果发到「{group}」，{len(parts)} 段发出去 {n} 段")
         if not ok:
-            if not left:
+            if ok is None:
+                self.tasks.told(j["id"], 0)
+            if not left or ok is None:
                 self._mark(key, 0)
             return
         self.tasks.told(j["id"])
